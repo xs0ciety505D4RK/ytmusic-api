@@ -1,27 +1,41 @@
-import { Innertube } from 'youtubei.js';
+import { Innertube, UniversalCache } from 'youtubei.js';
 
-let cachedClient = null;
-let cacheTime = null;
-const CACHE_TTL = 1000 * 60 * 30; // 30 menit
+let instance = null;
+let initPromise = null;
+
+// Client fallback order berdasarkan riset terbaru 2026
+// TV_EMBEDDED & MWEB paling jarang diblokir di server IP
+const CLIENT_FALLBACK = ['TV_EMBEDDED', 'MWEB', 'YTMUSIC', 'ANDROID', 'WEB'];
+
+async function createClient() {
+  const yt = await Innertube.create({
+    cache: new UniversalCache(false), // in-memory cache untuk player JS
+    generate_session_locally: true,
+  });
+  return yt;
+}
 
 export async function getYtClient() {
-  try {
-    const now = Date.now();
-    // Reset cache setiap 30 menit supaya session tidak expired
-    if (cachedClient && cacheTime && (now - cacheTime) < CACHE_TTL) {
-      return cachedClient;
-    }
+  if (instance) return instance;
+  if (initPromise) return initPromise;
 
-    const yt = await Innertube.create({
-      client_type: 'ANDROID',
-      generate_session_locally: true,
+  initPromise = createClient()
+    .then(yt => {
+      instance = yt;
+      initPromise = null;
+      return yt;
+    })
+    .catch(err => {
+      initPromise = null;
+      throw err;
     });
 
-    cachedClient = yt;
-    cacheTime = now;
-    return yt;
-  } catch (error) {
-    console.error("Innertube Init Error:", error);
-    throw new Error("Gagal inisialisasi YouTube Engine");
-  }
+  return initPromise;
 }
+
+export function resetClient() {
+  instance = null;
+  initPromise = null;
+}
+
+export { CLIENT_FALLBACK };
